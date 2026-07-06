@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "PanierMalin",
+    "slug": "paniermalin",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "scheme": "paniermalin",
+    "splash": {
+      "backgroundColor": "#10b981"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.paniermalin.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "PanierMalin utilise votre position pour trouver les supermarchés près de chez vous."
+      }
+    },
+    "android": {
+      "package": "com.paniermalin.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#10b981"
+      },
+      "permissions": ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]
+    },
+    "plugins": ["expo-router", "expo-location"]
+  }
+}
