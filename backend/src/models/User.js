@@ -9,7 +9,7 @@ const User = sequelize.define("User", {
   firstName: { type: DataTypes.STRING, allowNull: true },
   lastName: { type: DataTypes.STRING, allowNull: true },
   avatar: { type: DataTypes.STRING, allowNull: true },
-  role: { type: DataTypes.ENUM("user", "admin"), defaultValue: "user" },
+  role: { type: DataTypes.STRING, defaultValue: "user" },
   googleId: { type: DataTypes.STRING, allowNull: true, unique: true },
   isPremium: { type: DataTypes.BOOLEAN, defaultValue: false },
   premiumExpiresAt: { type: DataTypes.DATE, allowNull: true },

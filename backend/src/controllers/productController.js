@@ -9,8 +9,8 @@ exports.searchProducts = async (req, res) => {
 
     if (q) {
       where[Op.or] = [
-        { name: { [Op.iLike]: `%${q}%` } },
-        { brand: { [Op.iLike]: `%${q}%` } },
+        { name: { [Op.like]: `%${q}%` } },
+        { brand: { [Op.like]: `%${q}%` } },
         { ean: q },
       ];
     }

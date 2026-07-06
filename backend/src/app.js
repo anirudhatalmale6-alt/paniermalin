@@ -51,7 +51,7 @@ async function start() {
   try {
     await sequelize.authenticate();
     console.log("Database connected");
-    await sequelize.sync({ alter: process.env.NODE_ENV === "development" });
+    await sequelize.sync();
     console.log("Models synchronized");
 
     app.listen(PORT, () => {

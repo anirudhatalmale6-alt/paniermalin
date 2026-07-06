@@ -12,7 +12,7 @@ const Store = sequelize.define("Store", {
   lat: { type: DataTypes.DECIMAL(10, 7), allowNull: false },
   lng: { type: DataTypes.DECIMAL(10, 7), allowNull: false },
   phone: { type: DataTypes.STRING, allowNull: true },
-  openingHours: { type: DataTypes.JSONB, allowNull: true },
+  openingHours: { type: DataTypes.JSON, allowNull: true },
   isActive: { type: DataTypes.BOOLEAN, defaultValue: true },
 }, { timestamps: true });
 

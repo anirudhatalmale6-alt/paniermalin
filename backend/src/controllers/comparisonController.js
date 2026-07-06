@@ -1,10 +1,20 @@
-const { Op, literal } = require("sequelize");
+const { Op } = require("sequelize");
 const Comparison = require("../models/Comparison");
 const Store = require("../models/Store");
 const Price = require("../models/Price");
 const Product = require("../models/Product");
 const { ShoppingList, ShoppingListItem } = require("../models/ShoppingList");
-const User = require("../models/User");
+
+function haversineDistance(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 exports.compare = async (req, res) => {
   try {
@@ -17,6 +27,8 @@ exports.compare = async (req, res) => {
 
     const maxRadius = req.user.isPremium ? 50 : 10;
     const effectiveRadius = Math.min(Number(radius), maxRadius);
+    const userLat = Number(lat);
+    const userLng = Number(lng);
 
     const list = await ShoppingList.findOne({
       where: { id: listId, userId: req.user.id },
@@ -24,18 +36,14 @@ exports.compare = async (req, res) => {
     });
     if (!list || list.items.length === 0) return res.status(400).json({ error: "Liste vide ou introuvable" });
 
-    const stores = await Store.findAll({
-      where: {
-        isActive: true,
-        [Op.and]: literal(
-          `(6371 * acos(cos(radians(${Number(lat)})) * cos(radians("lat")) * cos(radians("lng") - radians(${Number(lng)})) + sin(radians(${Number(lat)})) * sin(radians("lat")))) <= ${effectiveRadius}`
-        ),
-      },
-      attributes: {
-        include: [[literal(`(6371 * acos(cos(radians(${Number(lat)})) * cos(radians("lat")) * cos(radians("lng") - radians(${Number(lng)})) + sin(radians(${Number(lat)})) * sin(radians("lat"))))`), "distance"]],
-      },
-      order: [[literal("distance"), "ASC"]],
-    });
+    const allStores = await Store.findAll({ where: { isActive: true } });
+    const stores = allStores
+      .map((store) => ({
+        ...store.toJSON(),
+        distance: haversineDistance(userLat, userLng, Number(store.lat), Number(store.lng)),
+      }))
+      .filter((s) => s.distance <= effectiveRadius)
+      .sort((a, b) => a.distance - b.distance);
 
     const productIds = list.items.map((i) => i.productId);
 
@@ -46,8 +54,7 @@ exports.compare = async (req, res) => {
 
     const priceMap = {};
     for (const p of prices) {
-      const key = `${p.storeId}_${p.productId}`;
-      priceMap[key] = p;
+      priceMap[`${p.storeId}_${p.productId}`] = p;
     }
 
     const storeResults = stores.map((store) => {
@@ -57,8 +64,7 @@ exports.compare = async (req, res) => {
       const items = [];
 
       for (const listItem of list.items) {
-        const key = `${store.id}_${listItem.productId}`;
-        const priceData = priceMap[key];
+        const priceData = priceMap[`${store.id}_${listItem.productId}`];
         const available = priceData?.isAvailable ?? false;
         const price = available ? Number(priceData.price) : null;
         const promoPrice = available && priceData.promoPrice ? Number(priceData.promoPrice) : null;
@@ -86,7 +92,7 @@ exports.compare = async (req, res) => {
         storeName: store.name,
         chain: store.chain,
         address: store.address,
-        distance: Number(store.getDataValue("distance")).toFixed(1),
+        distance: store.distance.toFixed(1),
         total: Math.round(total * 100) / 100,
         availableCount,
         missingCount,
@@ -109,8 +115,7 @@ exports.compare = async (req, res) => {
         let bestStore = null;
 
         for (const store of stores) {
-          const key = `${store.id}_${listItem.productId}`;
-          const priceData = priceMap[key];
+          const priceData = priceMap[`${store.id}_${listItem.productId}`];
           if (priceData?.isAvailable) {
             const effective = Number(priceData.promoPrice || priceData.price);
             if (effective < bestPrice) {
@@ -134,10 +139,7 @@ exports.compare = async (req, res) => {
         }
       }
 
-      multiStoreResult = {
-        total: Math.round(multiTotal * 100) / 100,
-        items: optimized,
-      };
+      multiStoreResult = { total: Math.round(multiTotal * 100) / 100, items: optimized };
     }
 
     const bestTotal = storeResults[0]?.total || 0;
@@ -147,8 +149,8 @@ exports.compare = async (req, res) => {
     const comparison = await Comparison.create({
       userId: req.user.id,
       listId,
-      lat,
-      lng,
+      lat: userLat,
+      lng: userLng,
       radius: effectiveRadius,
       mode,
       results: { stores: storeResults, multiStore: multiStoreResult },
@@ -184,12 +186,13 @@ exports.getHistory = async (req, res) => {
     const limit = req.user.isPremium ? 100 : 5;
     const comparisons = await Comparison.findAll({
       where: { userId: req.user.id },
-      include: [{ model: Store, as: "bestStore", attributes: ["name", "chain"] }],
+      include: [{ model: Store, as: "bestStore", attributes: ["name", "chain"], required: false }],
       order: [["createdAt", "DESC"]],
       limit,
     });
     res.json({ comparisons, limit });
   } catch (err) {
+    console.error(err);
     res.status(500).json({ error: "Erreur serveur" });
   }
 };
@@ -198,7 +201,10 @@ exports.getComparison = async (req, res) => {
   try {
     const comparison = await Comparison.findOne({
       where: { id: req.params.id, userId: req.user.id },
-      include: [{ model: Store, as: "bestStore" }, { model: ShoppingList, as: "shoppingList" }],
+      include: [
+        { model: Store, as: "bestStore", required: false },
+        { model: ShoppingList, as: "shoppingList", required: false },
+      ],
     });
     if (!comparison) return res.status(404).json({ error: "Comparaison introuvable" });
     res.json({ comparison });

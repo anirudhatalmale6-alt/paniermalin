@@ -1,5 +1,16 @@
-const { Op, literal } = require("sequelize");
 const Store = require("../models/Store");
+const sequelize = require("../config/database");
+
+function haversineDistance(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 exports.getNearbyStores = async (req, res) => {
   try {
@@ -8,30 +19,22 @@ exports.getNearbyStores = async (req, res) => {
 
     const maxRadius = req.user.isPremium ? 50 : 10;
     const effectiveRadius = Math.min(Number(radius), maxRadius);
+    const userLat = Number(lat);
+    const userLng = Number(lng);
 
-    const stores = await Store.findAll({
-      where: {
-        isActive: true,
-        [Op.and]: literal(
-          `(6371 * acos(cos(radians(${Number(lat)})) * cos(radians("lat")) * cos(radians("lng") - radians(${Number(lng)})) + sin(radians(${Number(lat)})) * sin(radians("lat")))) <= ${effectiveRadius}`
-        ),
-      },
-      attributes: {
-        include: [
-          [
-            literal(
-              `(6371 * acos(cos(radians(${Number(lat)})) * cos(radians("lat")) * cos(radians("lng") - radians(${Number(lng)})) + sin(radians(${Number(lat)})) * sin(radians("lat"))))`
-            ),
-            "distance",
-          ],
-        ],
-      },
-      order: [[literal("distance"), "ASC"]],
-    });
+    const allStores = await Store.findAll({ where: { isActive: true } });
+
+    const stores = allStores
+      .map((store) => {
+        const dist = haversineDistance(userLat, userLng, Number(store.lat), Number(store.lng));
+        return { ...store.toJSON(), distance: Math.round(dist * 10) / 10 };
+      })
+      .filter((s) => s.distance <= effectiveRadius)
+      .sort((a, b) => a.distance - b.distance);
 
     res.json({
       stores,
-      maxRadius: maxRadius,
+      maxRadius,
       message: !req.user.isPremium ? `Rayon limite a ${maxRadius} km en version gratuite` : undefined,
     });
   } catch (err) {
